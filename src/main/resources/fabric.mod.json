@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "ai_ore_miner",
+  "version": "${version}",
+  "name": "AI Ore Miner",
+  "description": "A singleplayer ore-mining assistant prototype.",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["cz.aioreminer.AIOreMinerClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.3",
+    "fabric-api": "*",
+    "java": ">=25"
+  }
+}
