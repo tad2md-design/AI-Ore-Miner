@@ -21,6 +21,7 @@ import java.util.Map;
 public final class AIOreMinerClient implements ClientModInitializer {
     private static final Map<String, Boolean> ORES = new LinkedHashMap<>();
     private static boolean miningEnabled = false;
+    private static boolean menuOpen = false;
     private static KeyMapping openMenuKey;
     private static BlockPos currentTarget;
     private static int scanCooldown = 0;
@@ -67,7 +68,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
             return;
         }
 
-        if (!miningEnabled || client.isMultiplayerServer() || client.screen != null) {
+        if (!miningEnabled || client.isMultiplayerServer() || menuOpen) {
             releaseMovement(client);
             if (client.isMultiplayerServer() && miningEnabled) {
                 status = "Singleplayer only";
@@ -106,7 +107,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
 
         if (distance <= 4.4) {
             releaseMovement(client);
-            if (client.gameMode.attackBlock(currentTarget, Direction.UP)) {
+            if (client.gameMode.startDestroyBlock(currentTarget, Direction.UP)) {
                 client.gameMode.continueDestroyBlock(currentTarget, Direction.UP);
             }
             status = "Mining " + oreName(client.level.getBlockState(currentTarget));
@@ -163,7 +164,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
 
     private static boolean isSolidObstacle(Minecraft client, BlockPos pos) {
         BlockState state = client.level.getBlockState(pos);
-        return !state.isAir() && state.getFluidState().isEmpty() && state.getCollisionShape(client.level, pos).isFullBlock();
+        return !state.isAir() && state.getFluidState().isEmpty() && !state.getCollisionShape(client.level, pos).isEmpty();
     }
 
     private static BlockPos findNearestOre(Minecraft client) {
@@ -216,6 +217,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
 
         @Override
         protected void init() {
+            menuOpen = true;
             int left = this.width / 2 - 100;
             int top = Math.max(12, this.height / 2 - 125);
 
@@ -252,6 +254,12 @@ public final class AIOreMinerClient implements ClientModInitializer {
 
         private static Component oreLabel(String oreName) {
             return Component.literal((ORES.get(oreName) ? "[ON] " : "[OFF] ") + oreName);
+        }
+
+        @Override
+        public void onClose() {
+            menuOpen = false;
+            super.onClose();
         }
 
         @Override
