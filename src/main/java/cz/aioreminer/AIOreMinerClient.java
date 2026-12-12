@@ -222,7 +222,8 @@ public final class AIOreMinerClient implements ClientModInitializer {
                     BlockPos next = here.offset(dir[0], stepY, dir[1]);
                     if (visited.contains(next) || Math.abs(next.getX() - start.getX()) > 22 ||
                             Math.abs(next.getZ() - start.getZ()) > 22 ||
-                            Math.abs(next.getY() - start.getY()) > 5 || !safeStandingPosition(client, next) ||\n                            !validStep(client, here, next)) {
+                            Math.abs(next.getY() - start.getY()) > 5 || !safeStandingPosition(client, next) ||
+                            !validStep(client, here, next)) {
                         continue;
                     }
                     visited.add(next);
