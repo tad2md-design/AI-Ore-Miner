@@ -17,6 +17,13 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Queue;
+import java.util.Set;
 
 public final class AIOreMinerClient implements ClientModInitializer {
     private static final Map<String, Boolean> ORES = new LinkedHashMap<>();
@@ -26,6 +33,9 @@ public final class AIOreMinerClient implements ClientModInitializer {
     private static BlockPos currentTarget;
     private static int scanCooldown = 0;
     private static String status = "Stopped";
+    private static List<BlockPos> currentPath = List.of();
+    private static int pathIndex = 0;
+    private static int pathCooldown = 0;
 
     static {
         ORES.put("Coal", true);
@@ -79,6 +89,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
         // A conservative safety check: stop rather than walk into nearby lava.
         if (lavaNearby(client)) {
             releaseMovement(client);
+            client.gameMode.stopDestroyBlock();
             status = "Lava nearby - stopped for safety";
             return;
         }
@@ -87,10 +98,13 @@ public final class AIOreMinerClient implements ClientModInitializer {
                 client.level.getBlockState(currentTarget).isAir() || scanCooldown-- <= 0) {
             currentTarget = findNearestOre(client);
             scanCooldown = 12;
+            currentPath = List.of();
+            pathIndex = 0;
         }
 
         if (currentTarget == null) {
             releaseMovement(client);
+            client.gameMode.stopDestroyBlock();
             status = "No selected ore nearby";
             return;
         }
@@ -112,18 +126,41 @@ public final class AIOreMinerClient implements ClientModInitializer {
             }
             status = "Mining " + oreName(client.level.getBlockState(currentTarget));
         } else {
-            // Do not push into walls, drops, or lava. This first navigation pass
-            // deliberately stops at obstacles instead of trying unsafe jumps.
-            if (blockedAhead(client)) {
+            if (pathCooldown-- <= 0 || currentPath.isEmpty() || pathIndex >= currentPath.size()) {
+                currentPath = findSafePath(client, currentTarget);
+                pathIndex = 0;
+                pathCooldown = 12;
+            }
+            if (currentPath.isEmpty()) {
                 releaseMovement(client);
-                status = "Path blocked - stopped safely";
+                client.gameMode.stopDestroyBlock();
+                status = "No safe path - stopped";
                 return;
             }
+            BlockPos waypoint = currentPath.get(Math.min(pathIndex, currentPath.size() - 1));
+            double wx = waypoint.getX() + 0.5 - client.player.getX();
+            double wz = waypoint.getZ() + 0.5 - client.player.getZ();
+            if (Math.sqrt(wx * wx + wz * wz) < 0.35 &&
+                    Math.abs(client.player.getY() - waypoint.getY()) < 0.8) {
+                pathIndex++;
+                if (pathIndex >= currentPath.size()) {
+                    pathCooldown = 0;
+                    releaseMovement(client);
+                    return;
+                }
+                waypoint = currentPath.get(pathIndex);
+                wx = waypoint.getX() + 0.5 - client.player.getX();
+                wz = waypoint.getZ() + 0.5 - client.player.getZ();
+            }
+            float moveYaw = (float) Math.toDegrees(Math.atan2(-wx, wz));
+            client.player.setYRot(moveYaw);
+            client.player.setXRot(0);
             client.options.keyUp.setDown(true);
             client.options.keyDown.setDown(false);
             client.options.keyLeft.setDown(false);
             client.options.keyRight.setDown(false);
-            status = "Moving to " + oreName(client.level.getBlockState(currentTarget));
+            client.options.keyJump.setDown(waypoint.getY() > client.player.blockPosition().getY());
+            status = "Following safe path to " + oreName(client.level.getBlockState(currentTarget));
         }
     }
 
@@ -133,9 +170,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
         client.options.keyDown.setDown(false);
         client.options.keyLeft.setDown(false);
         client.options.keyRight.setDown(false);
-        if (client.gameMode != null) {
-            client.gameMode.stopDestroyBlock();
-        }
+        client.options.keyJump.setDown(false);
     }
 
     private static boolean lavaNearby(Minecraft client) {
@@ -149,6 +184,55 @@ public final class AIOreMinerClient implements ClientModInitializer {
             }
         }
         return false;
+    }
+
+    private static List<BlockPos> findSafePath(Minecraft client, BlockPos ore) {
+        BlockPos start = client.player.blockPosition();
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        Map<BlockPos, BlockPos> previous = new HashMap<>();
+        Set<BlockPos> visited = new HashSet<>();
+        queue.add(start);
+        visited.add(start);
+        BlockPos goal = null;
+        int[][] directions = {{1,0},{-1,0},{0,1},{0,-1}};
+        while (!queue.isEmpty() && visited.size() < 2600) {
+            BlockPos here = queue.remove();
+            double dx = here.getX() + 0.5 - (ore.getX() + 0.5);
+            double dy = here.getY() + 1.0 - (ore.getY() + 0.5);
+            double dz = here.getZ() + 0.5 - (ore.getZ() + 0.5);
+            if (dx * dx + dy * dy + dz * dz <= 4.4 * 4.4) {
+                goal = here;
+                break;
+            }
+            for (int[] dir : directions) {
+                for (int stepY : new int[]{0, 1, -1}) {
+                    BlockPos next = here.offset(dir[0], stepY, dir[1]);
+                    if (visited.contains(next) || Math.abs(next.getX() - start.getX()) > 22 ||
+                            Math.abs(next.getZ() - start.getZ()) > 22 ||
+                            Math.abs(next.getY() - start.getY()) > 5 || !safeStandingPosition(client, next)) {
+                        continue;
+                    }
+                    visited.add(next);
+                    previous.put(next, here);
+                    queue.add(next);
+                }
+            }
+        }
+        if (goal == null) return List.of();
+        List<BlockPos> reversed = new ArrayList<>();
+        for (BlockPos p = goal; p != null && !p.equals(start); p = previous.get(p)) reversed.add(p);
+        java.util.Collections.reverse(reversed);
+        return reversed;
+    }
+
+    private static boolean safeStandingPosition(Minecraft client, BlockPos feet) {
+        BlockState floor = client.level.getBlockState(feet.below());
+        BlockState body = client.level.getBlockState(feet);
+        BlockState head = client.level.getBlockState(feet.above());
+        if (!floor.getFluidState().isEmpty() || floor.getCollisionShape(client.level, feet.below()).isEmpty()) return false;
+        if (!body.getCollisionShape(client.level, feet).isEmpty() ||
+                !head.getCollisionShape(client.level, feet.above()).isEmpty()) return false;
+        return !body.is(Blocks.LAVA) && !head.is(Blocks.LAVA) && !floor.is(Blocks.LAVA);
     }
 
     private static boolean blockedAhead(Minecraft client) {
@@ -237,10 +321,13 @@ public final class AIOreMinerClient implements ClientModInitializer {
                         miningEnabled = !miningEnabled;
                         if (!miningEnabled) {
                             currentTarget = null;
+                            currentPath = List.of();
                             releaseMovement(Minecraft.getInstance());
                             status = "Stopped";
                         } else {
                             status = "Searching for ores";
+                            currentPath = List.of();
+                            this.onClose();
                         }
                         button.setMessage(Component.literal(miningEnabled ? "Stop" : "Start"));
                     }
