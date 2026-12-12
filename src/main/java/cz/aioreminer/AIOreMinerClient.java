@@ -45,7 +45,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openMenuKey.consumeClick()) {
                 if (client.player != null) {
-                    client.setScreen(new OreMinerScreen());
+                    client.gui.setScreen(new OreMinerScreen());
                 }
             }
         });
