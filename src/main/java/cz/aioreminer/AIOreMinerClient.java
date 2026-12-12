@@ -31,6 +31,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
     private static boolean menuOpen = false;
     private static KeyMapping openMenuKey;
     private static BlockPos currentTarget;
+    private static BlockPos miningTarget;
     private static int scanCooldown = 0;
     private static String status = "Stopped";
     private static List<BlockPos> currentPath = List.of();
@@ -135,11 +136,16 @@ public final class AIOreMinerClient implements ClientModInitializer {
 
         if (distance <= 4.4) {
             releaseMovement(client);
-            if (client.gameMode.startDestroyBlock(currentTarget, Direction.UP)) {
+            if (!currentTarget.equals(miningTarget)) {
+                client.gameMode.stopDestroyBlock();
+                miningTarget = currentTarget;
+                client.gameMode.startDestroyBlock(currentTarget, Direction.UP);
+            } else {
                 client.gameMode.continueDestroyBlock(currentTarget, Direction.UP);
             }
             status = "Mining " + oreName(client.level.getBlockState(currentTarget));
         } else {
+            if (blockedAhead(client)) { currentPath = List.of(); pathCooldown = 0; }
             if (pathCooldown-- <= 0 || currentPath.isEmpty() || pathIndex >= currentPath.size()) {
                 currentPath = findSafePath(client, currentTarget);
                 pathIndex = 0;
@@ -219,7 +225,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
                 break;
             }
             for (int[] dir : directions) {
-                for (int stepY : new int[]{0, 1}) {
+                for (int stepY : new int[]{0, 1, -1}) {
                     BlockPos next = here.offset(dir[0], stepY, dir[1]);
                     if (visited.contains(next) || Math.abs(next.getX() - start.getX()) > 22 ||
                             Math.abs(next.getZ() - start.getZ()) > 22 ||
@@ -242,7 +248,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
 
     private static boolean validStep(Minecraft client, BlockPos from, BlockPos to) {
         int dy = to.getY() - from.getY();
-        if (dy < 0 || dy > 1) return false; // Avoid drops that can trap the player.
+        if (dy < -1 || dy > 1) return false; // Allow safe one-block steps and drops.
         if (dy == 1) {
             // A one-block rise is climbable only when the block ahead is solid
             // and the destination has enough head room.
@@ -366,6 +372,20 @@ public final class AIOreMinerClient implements ClientModInitializer {
                     Component.literal("Close"),
                     button -> this.onClose()
             ).bounds(left + 102, top, 98, 22).build());
+        }
+
+        @Override
+        public void render(net.minecraft.client.gui.GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+            this.renderBackground(g, mouseX, mouseY, partialTick);
+            int x = this.width / 2 - 125;
+            int y = Math.max(8, this.height / 2 - 145);
+            g.fill(x - 3, y - 3, x + 253, y + 252, 0xFF168BFF);
+            g.fill(x, y, x + 250, y + 249, 0xFF111A26);
+            g.fill(x, y, x + 250, y + 4, 0xFF39A9FF);
+            g.drawCenteredString(this.font, Component.literal("AI ORE MINER"), this.width / 2, y + 12, 0xFFFFFFFF);
+            g.drawCenteredString(this.font, Component.literal(miningEnabled ? "RUNNING" : "STOPPED"), this.width / 2, y + 28, miningEnabled ? 0xFF65E6A1 : 0xFFB5C0CC);
+            g.drawCenteredString(this.font, Component.literal(status.length() > 34 ? status.substring(0, 31) + "..." : status), this.width / 2, y + 42, 0xFF9FB5CB);
+            super.render(g, mouseX, mouseY, partialTick);
         }
 
         private static Component oreLabel(String oreName) {
