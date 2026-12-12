@@ -146,7 +146,9 @@ public final class AIOreMinerClient implements ClientModInitializer {
             }
             status = "Mining " + oreName(client.level.getBlockState(currentTarget));
         } else {
-            if (blockedAhead(client)) { currentPath = List.of(); pathCooldown = 0; }
+            // Keep the current route while approaching an ore. Rechecking the
+            // direct line to the ore here resets the route every tick when a
+            // wall is between the player and the target, preventing movement.
             if (pathCooldown-- <= 0 || currentPath.isEmpty() || pathIndex >= currentPath.size()) {
                 currentPath = findSafePath(client, currentTarget);
                 pathIndex = 0;
