@@ -8,8 +8,12 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -18,6 +22,9 @@ public final class AIOreMinerClient implements ClientModInitializer {
     private static final Map<String, Boolean> ORES = new LinkedHashMap<>();
     private static boolean miningEnabled = false;
     private static KeyMapping openMenuKey;
+    private static BlockPos currentTarget;
+    private static int scanCooldown = 0;
+    private static String status = "Stopped";
 
     static {
         ORES.put("Coal", true);
@@ -48,9 +55,158 @@ public final class AIOreMinerClient implements ClientModInitializer {
                     client.gui.setScreen(new OreMinerScreen());
                 }
             }
+            tickMiner(client);
         });
 
         System.out.println("[AI Ore Miner] Client initialized. Press O to open the menu.");
+    }
+
+    private static void tickMiner(Minecraft client) {
+        if (client.player == null || client.level == null || client.gameMode == null) {
+            releaseMovement(client);
+            return;
+        }
+
+        if (!miningEnabled || client.isMultiplayerServer() || client.screen != null) {
+            releaseMovement(client);
+            if (client.isMultiplayerServer() && miningEnabled) {
+                status = "Singleplayer only";
+            }
+            return;
+        }
+
+        // A conservative safety check: stop rather than walk into nearby lava.
+        if (lavaNearby(client)) {
+            releaseMovement(client);
+            status = "Lava nearby - stopped for safety";
+            return;
+        }
+
+        if (currentTarget == null || !isSelectedOre(client.level.getBlockState(currentTarget)) ||
+                client.level.getBlockState(currentTarget).isAir() || scanCooldown-- <= 0) {
+            currentTarget = findNearestOre(client);
+            scanCooldown = 12;
+        }
+
+        if (currentTarget == null) {
+            releaseMovement(client);
+            status = "No selected ore nearby";
+            return;
+        }
+
+        double dx = currentTarget.getX() + 0.5 - client.player.getX();
+        double dy = currentTarget.getY() + 0.5 - (client.player.getY() + 1.0);
+        double dz = currentTarget.getZ() + 0.5 - client.player.getZ();
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+        float yaw = (float) (Math.toDegrees(Math.atan2(-dx, dz)));
+        float pitch = (float) (-Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
+        client.player.setYRot(yaw);
+        client.player.setXRot(Math.max(-75.0F, Math.min(75.0F, pitch)));
+
+        if (distance <= 4.4) {
+            releaseMovement(client);
+            if (client.gameMode.attackBlock(currentTarget, Direction.UP)) {
+                client.gameMode.continueDestroyBlock(currentTarget, Direction.UP);
+            }
+            status = "Mining " + oreName(client.level.getBlockState(currentTarget));
+        } else {
+            // Do not push into walls, drops, or lava. This first navigation pass
+            // deliberately stops at obstacles instead of trying unsafe jumps.
+            if (blockedAhead(client)) {
+                releaseMovement(client);
+                status = "Path blocked - stopped safely";
+                return;
+            }
+            client.options.keyUp.setDown(true);
+            client.options.keyDown.setDown(false);
+            client.options.keyLeft.setDown(false);
+            client.options.keyRight.setDown(false);
+            status = "Moving to " + oreName(client.level.getBlockState(currentTarget));
+        }
+    }
+
+    private static void releaseMovement(Minecraft client) {
+        if (client.options == null) return;
+        client.options.keyUp.setDown(false);
+        client.options.keyDown.setDown(false);
+        client.options.keyLeft.setDown(false);
+        client.options.keyRight.setDown(false);
+        if (client.gameMode != null) {
+            client.gameMode.stopDestroyBlock();
+        }
+    }
+
+    private static boolean lavaNearby(Minecraft client) {
+        BlockPos origin = client.player.blockPosition();
+        for (int x = -2; x <= 2; x++) {
+            for (int y = -1; y <= 2; y++) {
+                for (int z = -2; z <= 2; z++) {
+                    BlockState state = client.level.getBlockState(origin.offset(x, y, z));
+                    if (state.is(Blocks.LAVA)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean blockedAhead(Minecraft client) {
+        var player = client.player;
+        double radians = Math.toRadians(player.getYRot());
+        int dx = (int) Math.round(-Math.sin(radians));
+        int dz = (int) Math.round(Math.cos(radians));
+        if (dx == 0 && dz == 0) return false;
+        BlockPos feet = player.blockPosition().offset(dx, 0, dz);
+        BlockPos head = feet.above();
+        return isSolidObstacle(client, feet) || isSolidObstacle(client, head);
+    }
+
+    private static boolean isSolidObstacle(Minecraft client, BlockPos pos) {
+        BlockState state = client.level.getBlockState(pos);
+        return !state.isAir() && state.getFluidState().isEmpty() && state.getCollisionShape(client.level, pos).isFullBlock();
+    }
+
+    private static BlockPos findNearestOre(Minecraft client) {
+        BlockPos origin = client.player.blockPosition();
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int x = -12; x <= 12; x++) {
+            for (int y = -8; y <= 8; y++) {
+                for (int z = -12; z <= 12; z++) {
+                    cursor.set(origin.getX() + x, origin.getY() + y, origin.getZ() + z);
+                    if (!isSelectedOre(client.level.getBlockState(cursor))) continue;
+                    double distance = origin.distSqr(cursor);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = cursor.immutable();
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean isSelectedOre(BlockState state) {
+        return (ORES.getOrDefault("Coal", false) && (state.is(Blocks.COAL_ORE) || state.is(Blocks.DEEPSLATE_COAL_ORE))) ||
+                (ORES.getOrDefault("Iron", false) && (state.is(Blocks.IRON_ORE) || state.is(Blocks.DEEPSLATE_IRON_ORE))) ||
+                (ORES.getOrDefault("Copper", false) && (state.is(Blocks.COPPER_ORE) || state.is(Blocks.DEEPSLATE_COPPER_ORE))) ||
+                (ORES.getOrDefault("Gold", false) && (state.is(Blocks.GOLD_ORE) || state.is(Blocks.DEEPSLATE_GOLD_ORE) || state.is(Blocks.NETHER_GOLD_ORE))) ||
+                (ORES.getOrDefault("Redstone", false) && (state.is(Blocks.REDSTONE_ORE) || state.is(Blocks.DEEPSLATE_REDSTONE_ORE))) ||
+                (ORES.getOrDefault("Lapis Lazuli", false) && (state.is(Blocks.LAPIS_ORE) || state.is(Blocks.DEEPSLATE_LAPIS_ORE))) ||
+                (ORES.getOrDefault("Diamond", false) && (state.is(Blocks.DIAMOND_ORE) || state.is(Blocks.DEEPSLATE_DIAMOND_ORE))) ||
+                (ORES.getOrDefault("Emerald", false) && (state.is(Blocks.EMERALD_ORE) || state.is(Blocks.DEEPSLATE_EMERALD_ORE)));
+    }
+
+    private static String oreName(BlockState state) {
+        if (state.is(Blocks.COAL_ORE) || state.is(Blocks.DEEPSLATE_COAL_ORE)) return "Coal";
+        if (state.is(Blocks.IRON_ORE) || state.is(Blocks.DEEPSLATE_IRON_ORE)) return "Iron";
+        if (state.is(Blocks.COPPER_ORE) || state.is(Blocks.DEEPSLATE_COPPER_ORE)) return "Copper";
+        if (state.is(Blocks.GOLD_ORE) || state.is(Blocks.DEEPSLATE_GOLD_ORE) || state.is(Blocks.NETHER_GOLD_ORE)) return "Gold";
+        if (state.is(Blocks.REDSTONE_ORE) || state.is(Blocks.DEEPSLATE_REDSTONE_ORE)) return "Redstone";
+        if (state.is(Blocks.LAPIS_ORE) || state.is(Blocks.DEEPSLATE_LAPIS_ORE)) return "Lapis Lazuli";
+        if (state.is(Blocks.DIAMOND_ORE) || state.is(Blocks.DEEPSLATE_DIAMOND_ORE)) return "Diamond";
+        return "Emerald";
     }
 
     private static final class OreMinerScreen extends Screen {
@@ -61,23 +217,29 @@ public final class AIOreMinerClient implements ClientModInitializer {
         @Override
         protected void init() {
             int left = this.width / 2 - 100;
-            int top = this.height / 2 - 105;
+            int top = Math.max(12, this.height / 2 - 125);
 
-            for (Map.Entry<String, Boolean> entry : ORES.entrySet()) {
-                String oreName = entry.getKey();
+            for (String oreName : ORES.keySet()) {
                 Button oreButton = Button.builder(oreLabel(oreName), button -> {
                     ORES.put(oreName, !ORES.get(oreName));
                     button.setMessage(oreLabel(oreName));
                 }).bounds(left, top, 200, 20).build();
                 this.addRenderableWidget(oreButton);
-                top += 23;
+                top += 22;
             }
 
-            top += 5;
+            top += 4;
             this.addRenderableWidget(Button.builder(
                     Component.literal(miningEnabled ? "Stop" : "Start"),
                     button -> {
                         miningEnabled = !miningEnabled;
+                        if (!miningEnabled) {
+                            currentTarget = null;
+                            releaseMovement(Minecraft.getInstance());
+                            status = "Stopped";
+                        } else {
+                            status = "Searching for ores";
+                        }
                         button.setMessage(Component.literal(miningEnabled ? "Stop" : "Start"));
                     }
             ).bounds(left, top, 98, 22).build());
