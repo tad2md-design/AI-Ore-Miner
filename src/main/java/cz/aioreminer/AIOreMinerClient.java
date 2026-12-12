@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -375,17 +376,16 @@ public final class AIOreMinerClient implements ClientModInitializer {
         }
 
         @Override
-        public void render(net.minecraft.client.gui.GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-            this.renderBackground(g, mouseX, mouseY, partialTick);
+        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             int x = this.width / 2 - 125;
             int y = Math.max(8, this.height / 2 - 145);
-            g.fill(x - 3, y - 3, x + 253, y + 252, 0xFF168BFF);
-            g.fill(x, y, x + 250, y + 249, 0xFF111A26);
-            g.fill(x, y, x + 250, y + 4, 0xFF39A9FF);
-            g.drawCenteredString(this.font, Component.literal("AI ORE MINER"), this.width / 2, y + 12, 0xFFFFFFFF);
-            g.drawCenteredString(this.font, Component.literal(miningEnabled ? "RUNNING" : "STOPPED"), this.width / 2, y + 28, miningEnabled ? 0xFF65E6A1 : 0xFFB5C0CC);
-            g.drawCenteredString(this.font, Component.literal(status.length() > 34 ? status.substring(0, 31) + "..." : status), this.width / 2, y + 42, 0xFF9FB5CB);
-            super.render(g, mouseX, mouseY, partialTick);
+            graphics.fill(x - 3, y - 3, x + 253, y + 252, 0xFF168BFF);
+            graphics.fill(x, y, x + 250, y + 249, 0xFF111A26);
+            graphics.fill(x, y, x + 250, y + 4, 0xFF39A9FF);
+            graphics.centeredText(this.font, Component.literal("AI ORE MINER"), this.width / 2, y + 12, 0xFFFFFFFF);
+            graphics.centeredText(this.font, Component.literal(miningEnabled ? "RUNNING" : "STOPPED"), this.width / 2, y + 28, miningEnabled ? 0xFF65E6A1 : 0xFFB5C0CC);
+            graphics.centeredText(this.font, Component.literal(status.length() > 34 ? status.substring(0, 31) + "..." : status), this.width / 2, y + 42, 0xFF9FB5CB);
+            super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         }
 
         private static Component oreLabel(String oreName) {
