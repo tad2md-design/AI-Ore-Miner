@@ -38,13 +38,14 @@ public final class AIOreMinerClient implements ClientModInitializer {
     private static int pathCooldown = 0;
 
     static {
-        ORES.put("Coal", true);
-        ORES.put("Iron", true);
+        ORES.put("Coal", false);
+        ORES.put("Iron", false);
         ORES.put("Copper", false);
         ORES.put("Gold", false);
         ORES.put("Redstone", false);
         ORES.put("Lapis Lazuli", false);
-        ORES.put("Diamond", false);
+        ORES.put("Diamond Ore (Classic)", true);
+        ORES.put("Deepslate Diamond Ore", false);
         ORES.put("Emerald", false);
     }
 
@@ -306,7 +307,8 @@ public final class AIOreMinerClient implements ClientModInitializer {
                 (ORES.getOrDefault("Gold", false) && (state.is(Blocks.GOLD_ORE) || state.is(Blocks.DEEPSLATE_GOLD_ORE) || state.is(Blocks.NETHER_GOLD_ORE))) ||
                 (ORES.getOrDefault("Redstone", false) && (state.is(Blocks.REDSTONE_ORE) || state.is(Blocks.DEEPSLATE_REDSTONE_ORE))) ||
                 (ORES.getOrDefault("Lapis Lazuli", false) && (state.is(Blocks.LAPIS_ORE) || state.is(Blocks.DEEPSLATE_LAPIS_ORE))) ||
-                (ORES.getOrDefault("Diamond", false) && (state.is(Blocks.DIAMOND_ORE) || state.is(Blocks.DEEPSLATE_DIAMOND_ORE))) ||
+                (ORES.getOrDefault("Diamond Ore (Classic)", false) && state.is(Blocks.DIAMOND_ORE)) ||
+                (ORES.getOrDefault("Deepslate Diamond Ore", false) && state.is(Blocks.DEEPSLATE_DIAMOND_ORE)) ||
                 (ORES.getOrDefault("Emerald", false) && (state.is(Blocks.EMERALD_ORE) || state.is(Blocks.DEEPSLATE_EMERALD_ORE)));
     }
 
