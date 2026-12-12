@@ -56,7 +56,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
         openMenuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.ai_ore_miner.open_menu",
                 InputConstants.Type.KEYBOARD,
-                InputConstants.KEY_O,
+                InputConstants.KEY_R,
                 category
         ));
 
@@ -69,7 +69,7 @@ public final class AIOreMinerClient implements ClientModInitializer {
             tickMiner(client);
         });
 
-        System.out.println("[AI Ore Miner] Client initialized. Press O to open the menu.");
+        System.out.println("[AI Ore Miner] Client initialized. Press R to open the menu.");
     }
 
     private static void tickMiner(Minecraft client) {
@@ -94,12 +94,25 @@ public final class AIOreMinerClient implements ClientModInitializer {
             return;
         }
 
-        if (currentTarget == null || !isSelectedOre(client.level.getBlockState(currentTarget)) ||
-                client.level.getBlockState(currentTarget).isAir() || scanCooldown-- <= 0) {
+        boolean targetInvalid = currentTarget == null ||
+                !isSelectedOre(client.level.getBlockState(currentTarget)) ||
+                client.level.getBlockState(currentTarget).isAir();
+        if (targetInvalid) {
             currentTarget = findNearestOre(client);
             scanCooldown = 12;
             currentPath = List.of();
             pathIndex = 0;
+            pathCooldown = 0;
+        } else if (scanCooldown-- <= 0) {
+            BlockPos candidate = findNearestOre(client);
+            scanCooldown = 12;
+            // Do not restart the route every scan tick when the target is unchanged.
+            if (candidate != null && !candidate.equals(currentTarget)) {
+                currentTarget = candidate;
+                currentPath = List.of();
+                pathIndex = 0;
+                pathCooldown = 0;
+            }
         }
 
         if (currentTarget == null) {
@@ -205,11 +218,11 @@ public final class AIOreMinerClient implements ClientModInitializer {
                 break;
             }
             for (int[] dir : directions) {
-                for (int stepY : new int[]{0, 1, -1}) {
+                for (int stepY : new int[]{0, 1}) {
                     BlockPos next = here.offset(dir[0], stepY, dir[1]);
                     if (visited.contains(next) || Math.abs(next.getX() - start.getX()) > 22 ||
                             Math.abs(next.getZ() - start.getZ()) > 22 ||
-                            Math.abs(next.getY() - start.getY()) > 5 || !safeStandingPosition(client, next)) {
+                            Math.abs(next.getY() - start.getY()) > 5 || !safeStandingPosition(client, next) ||\n                            !validStep(client, here, next)) {
                         continue;
                     }
                     visited.add(next);
@@ -223,6 +236,19 @@ public final class AIOreMinerClient implements ClientModInitializer {
         for (BlockPos p = goal; p != null && !p.equals(start); p = previous.get(p)) reversed.add(p);
         java.util.Collections.reverse(reversed);
         return reversed;
+    }
+
+    private static boolean validStep(Minecraft client, BlockPos from, BlockPos to) {
+        int dy = to.getY() - from.getY();
+        if (dy < 0 || dy > 1) return false; // Avoid drops that can trap the player.
+        if (dy == 1) {
+            // A one-block rise is climbable only when the block ahead is solid
+            // and the destination has enough head room.
+            BlockPos stepBlock = to.below();
+            BlockState stepState = client.level.getBlockState(stepBlock);
+            if (stepState.getCollisionShape(client.level, stepBlock).isEmpty()) return false;
+        }
+        return true;
     }
 
     private static boolean safeStandingPosition(Minecraft client, BlockPos feet) {
